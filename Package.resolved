@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gi8lino/SwiftTOMLEdit.git",
       "state" : {
-        "revision" : "cd9c00ae6dfca336b713d76adc1c0981bb245b0f",
-        "version" : "0.2.3"
+        "revision" : "2e236fa2a8518ff248aeb9d31cf4e79435152e46",
+        "version" : "0.2.5"
       }
     }
   ],
