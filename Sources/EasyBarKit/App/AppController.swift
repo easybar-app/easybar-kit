@@ -349,49 +349,60 @@ final class AppController {
     menuBarController = controller
   }
 
-  /// Starts bar.
+  /// Resumes the runtime before presenting its widgets.
   private func startBar() {
     runBarLifecycleTransition(finalState: .running) { [weak self] in
       guard let self else { return }
       await self.runtimeCoordinator.start()
-      await MainActor.run { self.surfaceController?.present() }
+      guard self.started else { return }
+
+      self.surfaceController?.present()
     }
   }
 
-  /// Stops bar.
+  /// Hides the surface while the runtime stops.
   private func stopBar() {
-    surfaceController?.hide()
     runBarLifecycleTransition(finalState: .stopped) { [weak self] in
-      await self?.runtimeCoordinator.stop()
+      guard let self else { return }
+
+      self.surfaceController?.hide()
+      await self.runtimeCoordinator.stop()
     }
   }
 
-  /// Restarts bar.
+  /// Keeps the surface hidden until the replacement runtime is ready.
   private func restartBar() {
-    surfaceController?.hide()
     runBarLifecycleTransition(finalState: .running) { [weak self] in
       guard let self else { return }
+
+      self.surfaceController?.hide()
       await self.runtimeCoordinator.stop()
+      guard self.started else { return }
+
       await self.runtimeCoordinator.start()
-      await MainActor.run { self.surfaceController?.present() }
+      guard self.started else { return }
+
+      self.surfaceController?.present()
     }
   }
 
-  /// Runs bar lifecycle transition.
+  /// Serializes runtime and surface changes so rejected requests have no UI side effects.
   private func runBarLifecycleTransition(
     finalState: EasyBarRuntimeState,
     operation: @escaping @MainActor () async -> Void
   ) {
-    guard barLifecycleTask == nil else { return }
+    guard started, barLifecycleTask == nil else { return }
+
     barRuntimeState = .transitioning
     barLifecycleTask = Task { [weak self] in
-      await operation()
       guard let self else { return }
+      defer { self.barLifecycleTask = nil }
+      guard self.started else { return }
 
-      if self.started {
-        self.barRuntimeState = finalState
-      }
-      self.barLifecycleTask = nil
+      await operation()
+      guard self.started else { return }
+
+      self.barRuntimeState = finalState
     }
   }
 
