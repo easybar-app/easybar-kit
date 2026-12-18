@@ -182,39 +182,15 @@ final class EasyBarMenuFactory: NSObject {
 
   /// Builds the built-in surface submenu allowed by the active frontend policy.
   private func nativeWidgetsMenuItem() -> NSMenuItem? {
-    let builtins = configStore.snapshot.builtins
-    let widgets: [(String, String, Bool)]
-
-    switch builtInSurfacePolicy {
-    case .all:
-      widgets = [
-        ("spaces", "Spaces", builtins.spaces.enabled),
-        ("inbox", "Inbox", builtins.inbox.enabled),
-        ("privacy_spacer", "Privacy Spacer", builtins.privacySpacer.enabled),
-        ("battery", "Battery", builtins.battery.enabled),
-        ("wifi", "Wi-Fi", builtins.wifi.enabled),
-        ("calendar", "Calendar", builtins.calendar.placement.enabled),
-        ("volume", "Volume", builtins.volume.enabled),
-        ("front_app", "Front App", builtins.frontApp.enabled),
-        ("aerospace_mode", "AeroSpace Mode", builtins.aerospaceMode.enabled),
-        ("cpu", "CPU", builtins.cpu.enabled),
-        ("time", "Time", builtins.time.placement.enabled),
-        ("date", "Date", builtins.date.placement.enabled),
-      ]
-    case .inboxOnly:
-      widgets = [("inbox", "Inbox", builtins.inbox.enabled)]
-    case .none:
-      widgets = []
-    }
-
+    let widgets = configStore.snapshot.builtins.widgetPlacements(for: builtInSurfacePolicy)
     guard !widgets.isEmpty else { return nil }
 
     let item = submenuItem(title: "Native Widgets")
     item.isEnabled = runtimeState() == .running
-    for (key, title, enabled) in widgets {
-      let toggle = actionItem(title: title, action: #selector(toggleNativeWidget(_:)))
-      toggle.representedObject = key
-      toggle.state = enabled ? .on : .off
+    for widget in widgets {
+      let toggle = actionItem(title: widget.title, action: #selector(toggleNativeWidget(_:)))
+      toggle.representedObject = widget.id
+      toggle.state = widget.enabled ? .on : .off
       item.submenu?.addItem(toggle)
     }
     return item
