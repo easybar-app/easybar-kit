@@ -58,18 +58,28 @@ struct WidgetManagerView: View {
   let save: ([WidgetPlacementDraft]) -> String?
   /// Dismisses the draft without further writes.
   let close: () -> Void
+  /// Switches between the editable draft and the live runtime snapshot.
+  @State private var showActive = false
   /// Most recent persistence or conflict error.
   @State private var error: String?
 
-  /// Presents placement controls and the live runtime inventory in separate tabs.
+  /// Presents placement controls and the live runtime inventory in separate views.
   var body: some View {
     VStack(spacing: 14) {
-      TabView {
-        if !rows.isEmpty {
-          placements.tabItem { Label("Built-in Widgets", systemImage: "slider.horizontal.3") }
+      if !rows.isEmpty {
+        Picker("Widgets", selection: $showActive) {
+          Text("Built-in Widgets").tag(false)
+          Text("Active Widgets").tag(true)
         }
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 320)
+      }
+
+      if showActive || rows.isEmpty {
         ActiveWidgetsView(model: model)
-          .tabItem { Label("Active Widgets", systemImage: "menubar.rectangle") }
+      } else {
+        placements
       }
 
       if let error {
