@@ -30,6 +30,9 @@ final class AppController {
     self?.requestAppTermination()
   }
 
+  /// Shared placement editor for this application's supported widgets.
+  private let widgetManager = WidgetManager()
+
   /// Whether the app shell has completed startup.
   private var started = false
   /// Shared shutdown task used to avoid duplicate cleanup.
@@ -329,6 +332,7 @@ final class AppController {
         restartCalendarAgent: { [weak self] in self?.restartCalendarAgent() },
         restartNetworkAgent: { [weak self] in self?.restartNetworkAgent() },
         selectTheme: { [weak self] name in self?.selectTheme(name) },
+        manageWidgets: { [weak self] in self?.manageWidgets() },
         setNativeWidgetEnabled: { [weak self] key, enabled in
           self?.setNativeWidgetEnabled(key, enabled: enabled)
         },
@@ -439,18 +443,58 @@ final class AppController {
     Task { await runtimeCoordinator.reloadConfig() }
   }
 
-  /// Sets native widget enabled.
+  /// Opens a draft using the same widget policy as the quick toggles.
+  private func manageWidgets() {
+    let snapshot = services.configSnapshotStore.snapshot
+    widgetManager.present(
+      title: identity.displayName,
+      rows: snapshot.builtins.widgetPlacements(for: identity.builtInSurfacePolicy),
+      model: presentationModel, widgetsPath: snapshot.app.widgetsPath
+    ) { [weak self] rows in
+      guard let self else { return "The application is closing." }
+      return self.saveWidgetPlacements(rows)
+    }
+  }
+
+  /// Rejects stale placements and incomplete input before starting an atomic edit.
+  private func saveWidgetPlacements(_ rows: [WidgetPlacementDraft]) -> String? {
+    guard barRuntimeState == .running else { return "Start the bar before saving changes." }
+    guard services.config.loadFailureState == nil else {
+      return "Fix the configuration error and reload before saving widget settings."
+    }
+
+    let current = services.configSnapshotStore.snapshot.builtins
+      .widgetPlacements(for: identity.builtInSurfacePolicy)
+    guard rows.elementsEqual(current, by: { $0.matchesSource($1) }) else {
+      return "Widget settings changed. Reopen Manage Widgets to load the latest settings."
+    }
+
+    var edits: [TOMLEdit] = []
+    for row in rows {
+      guard let changes = row.edits else { return "Check the order for " + row.title + "." }
+      edits.append(contentsOf: changes)
+    }
+    guard persistWidgetEdits(edits) else {
+      return "Could not save widget settings. Check the configuration file and its permissions."
+    }
+    return nil
+  }
+
+  /// Applies one menu toggle using the same persistence path as the editor.
   private func setNativeWidgetEnabled(_ key: String, enabled: Bool) {
+    _ = persistWidgetEdits([TOMLEdit(path: ["builtins", key, "enabled"], value: .bool(enabled))])
+  }
+
+  /// Persists changed fields together and requests a single runtime reload.
+  private func persistWidgetEdits(_ edits: [TOMLEdit]) -> Bool {
     let persistence = ConfigPersistence(
       configPath: services.configSnapshotStore.snapshot.app.configPath,
       logger: logger.child("native_widgets.config_persistence")
     )
-    guard
-      persistence.apply([
-        TOMLEdit(path: ["builtins", key, "enabled"], value: .bool(enabled))
-      ])
-    else { return }
-    Task { await runtimeCoordinator.reloadConfig() }
+    guard persistence.apply(edits) else { return false }
+
+    reloadConfig()
+    return true
   }
 
   /// Sets log level.
@@ -531,6 +575,7 @@ final class AppController {
 
     logger.info("\(identity.processName) shutting down")
     signalHandler.stop()
+    widgetManager.close()
     surfaceController?.stop()
     let pendingBarLifecycleTask = barLifecycleTask
     let shutdownTask = Task { [runtimeCoordinator] in

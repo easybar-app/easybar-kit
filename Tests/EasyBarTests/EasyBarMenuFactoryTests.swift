@@ -1,5 +1,6 @@
 import AppKit
 import EasyBarShared
+import SwiftUI
 import XCTest
 
 @testable import EasyBarKit
@@ -79,6 +80,41 @@ final class EasyBarMenuFactoryTests: XCTestCase {
     XCTAssertEqual(nativeWidgets.items.map(\.title), ["Inbox"])
   }
 
+  func testManageWidgetsUsesTheHostActionInBothMenus() throws {
+    var opens = 0
+    let factory = makeFactory(runtimeState: { .running }, manageWidgets: { opens += 1 })
+    let menu = factory.makeMenu(groups: EasyBarMenuGroup.barContext)
+    let item = try XCTUnwrap(menu.item(withTitle: "Manage Widgets…"))
+    XCTAssertTrue(NSApplication.shared.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
+    XCTAssertEqual(opens, 1)
+
+    let stopped = makeFactory(runtimeState: { .stopped }).makeMenu()
+    XCTAssertFalse(try XCTUnwrap(stopped.item(withTitle: "Manage Widgets…")).isEnabled)
+  }
+
+  func testEditorLaysOutEachFrontendWithoutWritingSettings() {
+    let logger = ProcessLogger(label: "widget.manager.test", minimumLevel: .error)
+    let services = AppServices.bootstrap(logger: logger)
+    let model = EasyBarPresentationModel(logger: logger, services: services)
+    let builtins = services.configSnapshotStore.snapshot.builtins
+    XCTAssertEqual(builtins.widgetPlacements(for: .all).count, 12)
+    XCTAssertEqual(builtins.widgetPlacements(for: .inboxOnly).map(\.id), ["inbox"])
+    XCTAssertTrue(builtins.widgetPlacements(for: .none).isEmpty)
+
+    for policy in [EasyBarBuiltInSurfacePolicy.all, .inboxOnly, .none] {
+      let editor = WidgetManagerView(
+        rows: builtins.widgetPlacements(for: policy), model: model, widgetsPath: "/tmp",
+        save: { _ in
+          XCTFail("Rendering must not save")
+          return nil
+        }, close: {})
+      let host = NSHostingView(rootView: editor)
+      host.frame = NSRect(x: 0, y: 0, width: 620, height: 530)
+      host.layoutSubtreeIfNeeded()
+      XCTAssertGreaterThan(host.fittingSize.height, 0)
+    }
+  }
+
   func testLogLevelSelectionUsesConfiguredAction() throws {
     var selectedLevel: ProcessLogLevel?
     let factory = makeFactory(
@@ -103,6 +139,7 @@ final class EasyBarMenuFactoryTests: XCTestCase {
     runtimeState: @escaping () -> EasyBarRuntimeState,
     frontendDisplayName: String = "EasyBar",
     builtInSurfacePolicy: EasyBarBuiltInSurfacePolicy = .all,
+    manageWidgets: @escaping () -> Void = {},
     setLogLevel: @escaping (ProcessLogLevel) -> Void = { _ in }
   ) -> EasyBarMenuFactory {
     let logger = ProcessLogger(label: "menu.factory.test", minimumLevel: .error)
@@ -128,6 +165,7 @@ final class EasyBarMenuFactoryTests: XCTestCase {
         restartCalendarAgent: {},
         restartNetworkAgent: {},
         selectTheme: { _ in },
+        manageWidgets: manageWidgets,
         setNativeWidgetEnabled: { _, _ in },
         setLogLevel: setLogLevel,
         quit: {}

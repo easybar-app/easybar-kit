@@ -52,7 +52,9 @@ struct EasyBarMenuActions {
   let restartNetworkAgent: () -> Void
   /// The select theme for this EasyBar menu actions.
   let selectTheme: (String?) -> Void
-  /// The set native widget enabled for this EasyBar menu actions.
+  /// Opens the frontend's widget manager.
+  let manageWidgets: () -> Void
+  /// Persists a quick toggle for one built-in widget.
   let setNativeWidgetEnabled: (String, Bool) -> Void
   /// The set log level for this EasyBar menu actions.
   let setLogLevel: (ProcessLogLevel) -> Void
@@ -122,8 +124,11 @@ final class EasyBarMenuFactory: NSObject {
     case .runtime:
       return runtimeItems
     case .nativeWidgets:
-      guard let item = nativeWidgetsMenuItem() else { return [] }
-      return [item]
+      let manager = actionItem(
+        title: "Manage Widgets…", action: #selector(manageWidgets(_:)),
+        enabled: runtimeState() == .running)
+      guard let item = nativeWidgetsMenuItem() else { return [manager] }
+      return [manager, item]
     case .theme:
       return [themeMenuItem()]
     case .agents:
@@ -323,6 +328,10 @@ final class EasyBarMenuFactory: NSObject {
     actions.selectTheme(name)
   }
 
+  /// Routes the editor command through the owning application.
+  @objc private func manageWidgets(_ sender: Any?) { actions.manageWidgets() }
+
+  /// Changes the enabled state from the quick toggle submenu.
   @objc private func toggleNativeWidget(_ sender: NSMenuItem) {
     guard let key = sender.representedObject as? String else { return }
     actions.setNativeWidgetEnabled(key, sender.state != .on)
